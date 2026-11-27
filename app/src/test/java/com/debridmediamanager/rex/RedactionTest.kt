@@ -1,9 +1,36 @@
 package com.debridmediamanager.rex
 
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.jsonArray
+import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.jsonPrimitive
 import org.junit.Assert.*
 import org.junit.Test
 
 class RedactionTest {
+    /**
+     * Every spelling rex's own log masks (card 859): the same table as rex's
+     * tests/fixtures/log_redaction_cases.json, byte for byte, so the support bundle and rex's log agree.
+     */
+    @Test fun everySpellingRexMasksIsHiddenToo() {
+        val table = Json.parseToJsonElement(javaClass.getResource("/redaction/log_redaction_cases.json")!!.readText())
+        val failed = table.jsonObject["cases"]!!.jsonArray.map { it.jsonObject }.mapNotNull { case ->
+            val line = case["line"]!!.jsonPrimitive.content
+            val strings = { name: String -> case[name]!!.jsonArray.map { it.jsonPrimitive.content } }
+            val hidden = redact(line)
+            if (strings("secrets").any(hidden::contains) || !strings("kept").all(hidden::contains)) "$line\n  -> $hidden" else null
+        }
+        assertTrue(failed.joinToString("\n"), failed.isEmpty())
+    }
+
+    /** rex logs request lines as they come: a long run of escapes is read in linear time, not 2^n. */
+    @Test(timeout = 2_000) fun aLongRunOfEscapesIsNoStall() {
+        for (escape in listOf("%2541", "%2525", "%25", "a%41")) {
+            val line = "GET x://" + escape.repeat(400) + " %3Dtoken bearer%20 end"
+            assertEquals(line, redact(line))
+        }
+    }
+
     @Test fun plexTokensInUrlsAreHidden() {
         assertEquals("GET /library/sections?X-Plex-Token=[hidden]&type=1",
             redact("GET /library/sections?X-Plex-Token=abcDEF123xyz&type=1"))

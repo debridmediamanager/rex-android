@@ -118,6 +118,17 @@ class LogStore(private val directory: File, private val maxLines: Int = 2_000, p
 }
 
 private const val HIDDEN = "[hidden]"
+// rex's own log masks (its rust/src/runtime/logging.rs `redact`, card 859), the same pattern: a token
+// name plain or percent-encoded any number of times (a `url=` inside a `url=`), the X-Plex-Token and
+// Authorization headers, quoted JSON and XML values and a url's userinfo. Both repositories check it
+// against one table of cases (log_redaction_cases.json).
+private val rexTokens = Regex(
+    """(?i)((?:%(?:25)*[0-9a-f]{2}|\b)(?:(?:x-plex-token|token|access_token|auth_token)(?:=|%(?:25)*3d)""" +
+    """|x-plex-token(?::|%(?:25)*3a)(?:\s|%(?:25)*20|\+)*)|"[a-z_-]*token"\s*:\s*"|\b[a-z_-]*token=")[A-Za-z0-9_.~-]+""" +
+    """|((?:%(?:25)*[0-9a-f]{2}|\b)authorization(?::|%(?:25)*3a)(?:\s|%(?:25)*20|\+)*(?:bearer|basic)(?:\s|%(?:25)*20|\+)+)[A-Za-z0-9_.~+/=-]+""" +
+    """|((?:%(?:25)*[0-9a-f]{2}|\b)bearer(?:\s|%(?:25)*20|\+)+)[A-Za-z0-9_.~+/=-]{8,}""" +
+    """|(\b[a-z][a-z0-9+.-]*(?::|%(?:25)*3a)(?:/|%(?:25)*2f){2})""" +
+    """(?:[A-Za-z0-9._~!$&()*+,;=:-]|%(?:25)*(?:[015-9a-f][0-9a-f]|2[0-24-9a-e]|3[0-9a-e]|4[1-9a-f]))+(@|%(?:25)*40)""")
 private val secretParameter = Regex(
     """(?i)(?<=[?&;\s]|^)((?:x-plex-)?token|access_token|api_?key|apikey|key|secret|password|passwd|auth|signature|sig)=([^&\s"'<>]+)""")
 private val secretHeader = Regex("""(?i)\b(authorization:\s*(?:bearer|basic)\s+|x-plex-token:\s*)\S+""")
@@ -151,6 +162,7 @@ private fun hideAddress(match: MatchResult): String {
 
 /** Hides tokens, keys and passwords in a log line, Plex's, an addon's or a source's, and public IP addresses. */
 fun redact(line: String): String = line
+    .replace(rexTokens) { m -> (1..4).joinToString("") { m.groups[it]?.value.orEmpty() } + HIDDEN + m.groups[5]?.value.orEmpty() }
     .replace(secretParameter) { "${it.groupValues[1]}=$HIDDEN" }
     .replace(secretHeader) { "${it.groupValues[1]}$HIDDEN" }
     .replace(bearer) { "${it.groupValues[1]}$HIDDEN" }
