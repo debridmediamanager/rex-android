@@ -121,7 +121,19 @@ class Runtime(val context: Context) {
         "HOME" to context.filesDir.path,
         "TMPDIR" to File(context.cacheDir, "tmp").apply { mkdirs() }.path,
         "SSL_CERT_FILE" to platformTrustBundle().path,
-    )
+    ) + adoptedStorageLibraries()
+
+    /**
+     * Android's linker gives a program it runs from outside /data (an app moved to adopted storage,
+     * /mnt/expand) no namespace links to the APEXes, so ffmpeg's MediaCodec libraries miss libicu.so.
+     * Their folder on the library path brings them back.
+     */
+    private fun adoptedStorageLibraries(): Map<String, String> {
+        if (programs.path.startsWith("/data/")) return emptyMap()
+        // ponytail: Android 10 keeps ICU in com.android.runtime, not com.android.i18n; add it if a device needs it.
+        val icu = File("/apex/com.android.i18n/" + if (android.os.Process.is64Bit()) "lib64" else "lib")
+        return if (icu.isDirectory) mapOf("LD_LIBRARY_PATH" to icu.path) else emptyMap()
+    }
 
     private fun platformTrustBundle(): File {
         // Android has no /etc/ssl and OpenSSL or rustls cannot read Conscrypt's store. Export the

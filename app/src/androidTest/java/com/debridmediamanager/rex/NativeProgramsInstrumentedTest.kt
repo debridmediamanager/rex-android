@@ -14,7 +14,8 @@ import java.util.concurrent.TimeUnit
 /**
  * Each program the APK ships has to start from the installed app's nativeLibraryDir: Android
  * refuses to execute anything in app storage, and an installer that keeps libraries inside the
- * APK leaves nothing there to execute.
+ * APK leaves nothing there to execute. Run them again with the app moved to adopted storage
+ * (`pm move-package`): there the linker gives programs no links to the APEXes (libicu.so).
  */
 @RunWith(AndroidJUnit4::class)
 class NativeProgramsInstrumentedTest {
@@ -23,7 +24,9 @@ class NativeProgramsInstrumentedTest {
 
     private fun run(program: File, vararg arguments: String): String {
         assertTrue("${program.name} is not an executable file in ${program.parent}", program.canExecute())
-        val process = ProcessBuilder(listOf(program.path) + arguments).redirectErrorStream(true).start()
+        // The app's own environment: installed on adopted storage, ffmpeg's MediaCodec needs its library path.
+        val process = ProcessBuilder(listOf(program.path) + arguments)
+            .apply { environment().putAll(runtime.nativeEnvironment()); redirectErrorStream(true) }.start()
         val output = StringBuilder()
         val reader = Thread { readProcessOutput(process.inputStream) { synchronized(output) { output.appendLine(it) } } }.apply { start() }
         assertTrue("${program.name} did not finish", process.waitFor(60, TimeUnit.SECONDS))
