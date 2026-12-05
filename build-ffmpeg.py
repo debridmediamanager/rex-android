@@ -110,10 +110,8 @@ def main():
             run(["make", f"-j{jobs}"], ssl_build, env)
             run(["make", "install_sw"], ssl_build, env)
 
-            probe_build = build / "ffmpeg"
-            probe_build.mkdir(exist_ok=True)
             env.update(PKG_CONFIG_LIBDIR=str(ssl_prefix / "lib/pkgconfig"), PKG_CONFIG_PATH="")
-            run([source_dir / "ffmpeg-9.0.1/configure", "--target-os=android", f"--arch={arch}",
+            configure = [source_dir / "ffmpeg-9.0.1/configure", "--target-os=android", f"--arch={arch}",
                  "--enable-cross-compile", f"--cc={toolchain / (triple + '26-clang')}",
                  f"--cxx={toolchain / (triple + '26-clang++')}",
                  f"--ar={toolchain / 'llvm-ar'}", f"--ranlib={toolchain / 'llvm-ranlib'}",
@@ -121,18 +119,27 @@ def main():
                  "--disable-autodetect", "--disable-shared", "--enable-static",
                  "--disable-ffplay", "--disable-doc", "--disable-debug",
                  # The full set, as rex's conversions use stock filters and muxers and its probe
-                 # reads lavfi, an avdevice input. MediaCodec is the only H.264 encoder.
-                 "--enable-mediacodec", "--enable-jni",
+                 # reads lavfi, an avdevice input. The camera input would link libcamera2ndk.
+                 "--disable-indev=android_camera",
                  "--enable-small", "--enable-pic", "--enable-openssl", "--enable-version3", "--enable-zlib",
-                 "--extra-ldflags=-Wl,-z,max-page-size=16384 -Wl,-z,common-page-size=16384",
-                 "--extra-libs=-lmediandk -landroid"],
-                probe_build, env)
-            run(["make", f"-j{jobs}", "ffprobe", "ffmpeg"], probe_build, env)
-            for program, destination in [("ffprobe", binary), ("ffmpeg", converter)]:
-                run([toolchain / "llvm-strip", "--strip-unneeded", probe_build / program], probe_build, env)
-                shutil.copy2(probe_build / program, destination)
+                 "--extra-ldflags=-Wl,-z,max-page-size=16384 -Wl,-z,common-page-size=16384"]
+            # ffprobe only reads, so it is built without MediaCodec: that links libmediandk and
+            # libandroid, whose dependencies (libicu) a program installed on adopted storage can't load.
+            # MediaCodec is ffmpeg's only H.264 encoder.
+            trees = []
+            for program, destination, extra in [
+                ("ffprobe", binary, []),
+                ("ffmpeg", converter, ["--enable-mediacodec", "--enable-jni", "--extra-libs=-lmediandk -landroid"]),
+            ]:
+                tree = build / f"{program}-build"
+                tree.mkdir(exist_ok=True)
+                trees.append(tree)
+                run(configure + extra, tree, env)
+                run(["make", f"-j{jobs}", program], tree, env)
+                run([toolchain / "llvm-strip", "--strip-unneeded", tree / program], tree, env)
+                shutil.copy2(tree / program, destination)
             # Only the two binaries are kept; the trees are rebuilt from the sources if needed.
-            for tree in [ssl_build, ssl_prefix, probe_build]:
+            for tree in [ssl_build, ssl_prefix, *trees]:
                 shutil.rmtree(tree)
         libraries = ROOT / "app/src/main/jniLibs" / abi
         libraries.mkdir(parents=True, exist_ok=True)
