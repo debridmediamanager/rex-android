@@ -32,6 +32,8 @@ with zipfile.ZipFile(f'artifacts/rex-android-{sys.argv[1]}-native-source.zip') a
         assert bundle.read(f'licenses/{name}'), f'The source ZIP lacks {name}'
 PY
 
+./check-libraries.sh "$apks"/app-github-*-release.apk "$bundle" "$amazon"
+
 # check_programs <archive> <prefix> <abi>: every program is in it, identical to the one built, and
 # Android 15+ devices with 16 KB pages can map it.
 check_programs() {
