@@ -31,6 +31,12 @@ class RedactionTest {
         }
     }
 
+    /** Plex for Android's push token is `<device id>:<push token>`: masking must not stop at the colon (rex 73ab7223). */
+    @Test fun aPushTokenIsHiddenPastItsColon() {
+        assertEquals("&X-Plex-Device-Notification-Token=[hidden]&X-Plex-Session-Id=1",
+            redact("&X-Plex-Device-Notification-Token=devid123:APA91bPUSHsecret_x-y&X-Plex-Session-Id=1"))
+    }
+
     @Test fun plexTokensInUrlsAreHidden() {
         assertEquals("GET /library/sections?X-Plex-Token=[hidden]&type=1",
             redact("GET /library/sections?X-Plex-Token=abcDEF123xyz&type=1"))

@@ -122,9 +122,11 @@ private const val HIDDEN = "[hidden]"
 // name plain or percent-encoded any number of times (a `url=` inside a `url=`), the X-Plex-Token and
 // Authorization headers, quoted JSON and XML values and a url's userinfo. Both repositories check it
 // against one table of cases (log_redaction_cases.json).
+// A value runs on through `:` (rex 73ab7223): Plex for Android's `X-Plex-Device-Notification-Token` is
+// `<device id>:<push token>`, and stopping at the colon left the push token in the log.
 private val rexTokens = Regex(
     """(?i)((?:%(?:25)*[0-9a-f]{2}|\b)(?:(?:x-plex-token|token|access_token|auth_token)(?:=|%(?:25)*3d)""" +
-    """|x-plex-token(?::|%(?:25)*3a)(?:\s|%(?:25)*20|\+)*)|"[a-z_-]*token"\s*:\s*"|\b[a-z_-]*token=")[A-Za-z0-9_.~-]+""" +
+    """|x-plex-token(?::|%(?:25)*3a)(?:\s|%(?:25)*20|\+)*)|"[a-z_-]*token"\s*:\s*"|\b[a-z_-]*token=")(?:[A-Za-z0-9_.~:-]|%(?:25)*3[aA])+""" +
     """|((?:%(?:25)*[0-9a-f]{2}|\b)authorization(?::|%(?:25)*3a)(?:\s|%(?:25)*20|\+)*(?:bearer|basic)(?:\s|%(?:25)*20|\+)+)[A-Za-z0-9_.~+/=-]+""" +
     """|((?:%(?:25)*[0-9a-f]{2}|\b)bearer(?:\s|%(?:25)*20|\+)+)[A-Za-z0-9_.~+/=-]{8,}""" +
     """|(\b[a-z][a-z0-9+.-]*(?::|%(?:25)*3a)(?:/|%(?:25)*2f){2})""" +
