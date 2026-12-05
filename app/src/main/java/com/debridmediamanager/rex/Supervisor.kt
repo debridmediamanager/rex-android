@@ -79,6 +79,23 @@ internal fun readProcessOutput(input: InputStream, onLine: (String) -> Unit) {
     }
 }
 
+/**
+ * Null when the program [launch] runs exits 0, else what to tell the person, with the first line it
+ * printed: Android's linker says there why a program can't start ("CANNOT LINK EXECUTABLE ...").
+ */
+fun startProblem(name: String, launch: () -> Process): String? {
+    val reason = runCatching {
+        val process = launch()
+        val output = StringBuilder()
+        val reader = Thread { readProcessOutput(process.inputStream) { synchronized(output) { output.appendLine(it) } } }.apply { start() }
+        if (!process.waitFor(30, TimeUnit.SECONDS)) { process.destroyForcibly(); return null }
+        reader.join(5_000)
+        if (process.exitValue() == 0) return null
+        synchronized(output) { output.lineSequence().firstOrNull(String::isNotBlank) } ?: "it exited with code ${process.exitValue()}"
+    }.getOrElse { it.message ?: it.javaClass.simpleName }
+    return "$name can't start on this device: $reason"
+}
+
 /** True when something on this device already listens on [port], on any address. */
 fun portInUse(port: Int): Boolean {
     try {

@@ -109,4 +109,14 @@ class SupervisorTest {
         assertNull(parsePort("70000"))
         assertNull(parsePort("plex"))
     }
+
+    // The linker's line from a rex for Android 0.3.2 install moved to adopted storage (Android 14).
+    @Test fun aProgramThatCannotStartIsNamedWithTheLinkersReason() {
+        val linker = "CANNOT LINK EXECUTABLE \"/mnt/expand/06ca5b33/app/lib/arm64/libffprobe.so\": library \"libicu.so\" not found: " +
+            "needed by /system/lib64/libharfbuzz_ng.so in namespace (default)"
+        assertEquals("ffprobe can't start on this device: $linker", startProblem("ffprobe") { FakeProcess(1, "\n$linker\n") })
+        assertEquals("ffprobe can't start on this device: it exited with code 127", startProblem("ffprobe") { FakeProcess(127) })
+        assertEquals("ffprobe can't start on this device: Permission denied", startProblem("ffprobe") { throw java.io.IOException("Permission denied") })
+        assertNull(startProblem("ffprobe") { FakeProcess(0, "ffprobe version 9.0.1") })
+    }
 }

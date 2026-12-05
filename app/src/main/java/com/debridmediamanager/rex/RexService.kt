@@ -27,6 +27,8 @@ data class AddonsState(val detail: String = "", val host: HostStatus? = null)
 object Status {
     val rex = MutableStateFlow(RexState())
     val addons = MutableStateFlow(AddonsState())
+    /** Why ffprobe can't start here, or null: without it addons can't check a single video. */
+    val ffprobe = MutableStateFlow<String?>(null)
 }
 
 /** Runs rex, then the addon host once rex answers, restarting either when it exits. */
@@ -131,6 +133,9 @@ class RexService : Service() {
             Status.addons.value = AddonsState("Addons can't start: another app on this device uses port $ADDONS_PORT.")
             return
         }
+        Status.ffprobe.value = startProblem("ffprobe") {
+            ProcessBuilder(runtime.ffprobe.path, "-version").apply { environment().putAll(runtime.nativeEnvironment()); redirectErrorStream(true) }.start()
+        }?.let { "$it. Addons can't check any video, so rex shows none of their titles." }?.also { Logs.add("app", it) }
         val client = AddonsClient()
         supervise(runtime::addonsProcess, { Logs.add("addons", it) },
             onExit = { reason, wait ->

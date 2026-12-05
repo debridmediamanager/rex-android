@@ -112,6 +112,7 @@ private class PendingUpdate(val name: String, val warning: String, val update: (
 
 @Composable fun AddonsScreen(work: Work, busy: Boolean) {
     val addons by Status.addons.collectAsStateWithLifecycle()
+    val ffprobe by Status.ffprobe.collectAsStateWithLifecycle()
     var editing by remember { mutableStateOf<String?>(null) }
     var reading by remember { mutableStateOf<String?>(null) }
     var browsing by remember { mutableStateOf<Repo?>(null) }
@@ -140,6 +141,7 @@ private class PendingUpdate(val name: String, val warning: String, val update: (
     val now = clock()
     ScrollPage {
         Title("Addons", "Addons bring things to watch into rex.")
+        ffprobe?.let { Panel { Text(it, color = MaterialTheme.colorScheme.error) } }
         if (host == null) Panel { Text(addons.detail.ifBlank { "Start rex to manage addons." }) }
         else {
             if (host.addons.isEmpty()) Panel { Text("No addons yet. Install one from a repository below.") }
