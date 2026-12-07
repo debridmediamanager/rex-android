@@ -29,10 +29,15 @@ import java.util.Locale
 internal val client by lazy { AddonsClient() }
 
 /** Runs an addon call, then reads the host's status again so the screen shows its effect at once. */
-internal fun Work.addonCall(done: String, call: () -> Unit) = this {
+internal fun Work.addonCall(done: String, call: () -> Unit) = addonCall {
     call()
-    runCatching { Status.addons.value = AddonsState(host = client.status()) }
     done
+}
+
+private fun Work.addonCall(call: () -> String) = this {
+    val notice = call()
+    runCatching { Status.addons.value = AddonsState(host = client.status()) }
+    notice
 }
 
 /** What an addon can reach, from its manifest's `hosts`. */
@@ -124,11 +129,21 @@ private class PendingUpdate(val name: String, val warning: String, val update: (
     var repos by remember { mutableStateOf<List<Repo>>(emptyList()) }
     var link by remember { mutableStateOf("") }
     val host = addons.host
-    LaunchedEffect(host != null, browsing) {
-        if (host != null) withContext(Dispatchers.IO) { runCatching { client.repos() } }.onSuccess { repos = it }
+    LaunchedEffect(host != null, busy) {
+        if (host == null) repos = emptyList()
+        else if (!busy) while (true) {
+            withContext(Dispatchers.IO) { runCatching { client.repos() } }.onSuccess { repos = it }
+            delay(5_000)
+        }
     }
     // Runs a repository call, then lists the repositories again.
-    val repoCall = { done: String, call: () -> Unit -> work.addonCall(done) { call(); repos = client.repos() } }
+    val repoCall = { call: () -> String ->
+        work.addonCall {
+            val notice = call()
+            runCatching { repos = client.repos() }
+            notice
+        }
+    }
     // The button that opened a page over this one gets focus back when it closes; without it a remote lands on Status.
     var opener by remember { mutableStateOf<String?>(null) }
     val back = remember { FocusRequester() }
@@ -147,6 +162,7 @@ private class PendingUpdate(val name: String, val warning: String, val update: (
             if (host.addons.isEmpty()) Panel { Text("No addons yet. Install one from a repository below.") }
             host.addons.forEach { addon ->
                 Panel {
+                    val offer = addon.repositoryUpdate(repos)
                     Text(listOf(addon.name, addon.version).filter(String::isNotBlank).joinToString(" "),
                         style = MaterialTheme.typography.titleLarge)
                     if (addon.description.isNotBlank()) Text(addon.description)
@@ -155,6 +171,9 @@ private class PendingUpdate(val name: String, val warning: String, val update: (
                     val need = unmetNeed(addon, host.addons)
                     account.line?.let { Text(it, color = MaterialTheme.colorScheme.secondary) }
                     (need ?: account.error)?.let { Text(it, color = MaterialTheme.colorScheme.error) }
+                    if (offer?.compatible == false) {
+                        Text("The update needs a newer version of this app.", color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
                     Toggle("Enabled", addon.enabled) { on ->
                         work.addonCall(if (on) "${addon.name} is on." else "${addon.name} is off.") { client.enable(addon.id, on) }
                     }
@@ -167,10 +186,10 @@ private class PendingUpdate(val name: String, val warning: String, val update: (
                             }
                         }
                         val repo = addon.repo
-                        if (addon.updateAvailable && repo != null) Action("Update", !busy, primary = true) {
+                        if (addon.updateAvailable && repo != null && offer?.compatible == true) Action("Update", !busy, primary = true) {
                             val update = { work.addonCall("${addon.name} updated.") { client.install(repo, addon.id) } }
-                            val repoName = repos.firstOrNull { it.id == repo }?.name?.ifBlank { null } ?: repo
-                            val warning = updateWarning(addon.hosts, addon.updateHosts, repo, repo, repoName, addon.updateHostSettings)
+                            val repoName = repos.firstOrNull { it.id == repo }?.displayName ?: repo
+                            val warning = updateWarning(addon.hosts, offer.hosts, repo, repo, repoName, addon.updateHostSettings)
                             if (warning == null) update() else asking = PendingUpdate(addon.name, warning, update)
                         }
                         Action(if (account.force) "Sync anyway" else "Sync now", !busy && addon.enabled && addon.state != "syncing" && account.canSync && need == null) {
@@ -187,7 +206,7 @@ private class PendingUpdate(val name: String, val warning: String, val update: (
             if (repos.isEmpty()) Panel { Text("No repositories yet. Add one to find addons.") }
             repos.forEach { repo ->
                 Panel {
-                    Text(repo.name.ifBlank { repo.id }, style = MaterialTheme.typography.titleLarge)
+                    Text(repo.displayName, style = MaterialTheme.typography.titleLarge)
                     Text(repo.url, color = MaterialTheme.colorScheme.secondary)
                     if (repo.description.isNotBlank()) Text(repo.description)
                     Text("${repo.addonCount} ${if (repo.addonCount == 1) "addon" else "addons"}" +
@@ -195,7 +214,9 @@ private class PendingUpdate(val name: String, val warning: String, val update: (
                     repo.error?.takeIf { it.isNotBlank() }?.let { Text(it, color = MaterialTheme.colorScheme.error) }
                     Buttons {
                         Action("Addons", !busy, primary = true, modifier = opens("repo ${repo.id}")) { opener = "repo ${repo.id}"; browsing = repo }
-                        Action("Refresh", !busy) { repoCall("Checked ${repo.name.ifBlank { repo.id }} for updates.") { client.refreshRepo(repo.id) } }
+                        Action("Refresh", !busy) {
+                            repoCall { client.refreshNotice(listOf(repo), "Checked ${repo.displayName} for updates.") }
+                        }
                         Action("Remove", !busy) { dropping = repo }
                     }
                 }
@@ -206,13 +227,18 @@ private class PendingUpdate(val name: String, val warning: String, val update: (
                 Buttons {
                     Action("Add", !busy && link.isNotBlank(), primary = true) {
                         val typed = link
-                        repoCall("Repository added.") {
-                            client.addRepo(repoLink(typed) ?: error("That isn't a repository link. Try github.com/user/repo."))
-                            link = ""
+                        repoCall {
+                            val added = client.addRepo(repoLink(typed) ?: error("That isn't a repository link. Try github.com/user/repo."))
+                            val problem = added.error?.takeIf(String::isNotBlank)
+                            if (problem == null) {
+                                link = ""
+                                "Repository added."
+                            } else "Couldn't refresh ${added.displayName} ($problem)."
                         }
                     }
                     if (repos.isNotEmpty()) Action("Refresh all", !busy) {
-                        repoCall("Checked every repository for updates.") { repos.forEach { client.refreshRepo(it.id) } }
+                        val toRefresh = repos
+                        repoCall { client.refreshNotice(toRefresh, "Checked every repository for updates.") }
                     }
                 }
             }
@@ -235,17 +261,20 @@ private class PendingUpdate(val name: String, val warning: String, val update: (
     }
     asking?.let { ConfirmUpdate(it) { asking = null } }
     dropping?.let { repo ->
-        val name = repo.name.ifBlank { repo.id }
+        val name = repo.displayName
         AlertDialog(onDismissRequest = { dropping = null }, title = { Text("Remove $name?") },
             text = { Text("Addons you installed from it stay, but they won't get updates.") },
-            confirmButton = { Action("Remove", primary = true) { dropping = null; repoCall("$name removed.") { client.removeRepo(repo.id) } } },
+            confirmButton = { Action("Remove", primary = true) {
+                dropping = null
+                repoCall { client.removeRepo(repo.id); "$name removed." }
+            } },
             dismissButton = { Action("Cancel") { dropping = null } })
     }
 }
 
 /** A repository's addons, each with what it can reach, to install or update. */
 @Composable fun RepoScreen(repo: Repo, work: Work, busy: Boolean, close: () -> Unit) {
-    val name = repo.name.ifBlank { repo.id }
+    val name = repo.displayName
     var offered by remember { mutableStateOf<List<RepoAddon>?>(null) }
     var problem by remember { mutableStateOf("") }
     var confirming by remember { mutableStateOf<RepoAddon?>(null) }

@@ -78,6 +78,13 @@ object AddonsToken {
 ) {
     /** How many addons it offers ("addons" may be the list or its count). */
     val addonCount: Int get() = (addons as? JsonArray)?.size ?: (addons as? JsonPrimitive)?.intOrNull ?: 0
+    val displayName: String get() = name.ifBlank { id }
+
+    val offers: List<RepoAddon> by lazy {
+        (addons as? JsonArray).orEmpty().filterIsInstance<JsonObject>().map {
+            json.decodeFromJsonElement(RepoAddon.serializer(), it)
+        }
+    }
 }
 /** An addon a repository offers, and whether this device has it. */
 @Serializable data class RepoAddon(
@@ -119,7 +126,7 @@ class AddonsClient(
     private val token: () -> String? = { AddonsToken.current },
 ) {
     private val base = base.toHttpUrl()
-    // Adding a repository answers only after the host cloned it, which takes a slow device a while.
+    // Adding and refreshing a repository both wait for the host to fetch it.
     private val patient by lazy { http.newBuilder().readTimeout(120, TimeUnit.SECONDS).build() }
 
     fun status(): HostStatus = json.decodeFromString(call("GET", url("api", "status")))
@@ -155,7 +162,8 @@ class AddonsClient(
     fun addRepo(link: String): Repo = json.decodeFromString(call("POST", url("api", "repos"), buildJsonObject { put("url", link) }, patient))
     /** Its installed addons stay, without further updates. */
     fun removeRepo(id: String) { call("DELETE", url("api", "repos", id)) }
-    fun refreshRepo(id: String) { call("POST", url("api", "repos", id, "refresh"), JsonObject(emptyMap())) }
+    fun refreshRepo(id: String): Repo =
+        json.decodeFromString(call("POST", url("api", "repos", id, "refresh"), JsonObject(emptyMap()), patient))
     fun repoAddons(id: String): List<RepoAddon> = json.decodeFromString(call("GET", url("api", "repos", id, "addons")))
     /** Installs an addon from a repository, or updates it when it is installed already. */
     fun install(repo: String, addon: String) {
@@ -187,6 +195,19 @@ class AddonsClient(
             return text
         }
     }
+}
+
+internal fun Addon.repositoryUpdate(repos: List<Repo>): RepoAddon? =
+    repos.firstOrNull { it.id == repo }?.offers?.firstOrNull { it.id == id && it.updateAvailable }
+
+internal fun AddonsClient.refreshNotice(repos: List<Repo>, success: String): String {
+    val failures = repos.mapNotNull { repo ->
+        // A failed fetch can still return HTTP 200 with an error on the repository.
+        val reason = runCatching { refreshRepo(repo.id).error?.takeIf(String::isNotBlank) }
+            .getOrElse { it.message ?: "The addon host didn't answer." }
+        reason?.let { "Couldn't refresh ${repo.displayName} ($it)." }
+    }
+    return if (failures.isEmpty()) success else failures.joinToString("\n")
 }
 
 /**

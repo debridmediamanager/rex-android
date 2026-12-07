@@ -149,10 +149,12 @@ class AddonsClientTest {
     }
 
     @Test fun repositoryActionsSendTheContractsRequests() {
-        server.enqueue(MockResponse().setResponseCode(201).setBody("""{"id":"r","url":"https://github.com/u/r","addons":[]}"""))
-        repeat(3) { server.enqueue(MockResponse().setBody("{}")) }
+        val repo = """{"id":"r","url":"https://github.com/u/r","addons":[]}"""
+        server.enqueue(MockResponse().setResponseCode(201).setBody(repo))
+        server.enqueue(MockResponse().setBody(repo))
+        repeat(2) { server.enqueue(MockResponse().setBody("{}")) }
         assertEquals("r", client.addRepo("https://github.com/u/r").id)
-        client.refreshRepo("r")
+        assertEquals("r", client.refreshRepo("r").id)
         client.install("r", "internet-archive")
         client.removeRepo("r")
         val requests = List(4) { server.takeRequest() }
@@ -160,6 +162,36 @@ class AddonsClientTest {
             requests.map { "${it.method} ${it.path}" })
         assertEquals(buildJsonObject { put("url", "https://github.com/u/r") }, Json.parseToJsonElement(requests[0].body.readUtf8()))
         assertEquals(buildJsonObject { put("repo", "r"); put("addon", "internet-archive") }, Json.parseToJsonElement(requests[2].body.readUtf8()))
+    }
+
+    @Test fun refreshReportsFetchErrorsEvenWhenTheHostReturns200() {
+        val first = Repo("first", "https://git.example/first", name = "First")
+        val second = Repo("second", "https://git.example/second")
+        server.enqueue(MockResponse().setBody("""
+            {"id":"first","url":"https://git.example/first","error":"connection refused","addons":[]}
+        """.trimIndent()))
+        server.enqueue(MockResponse().setBody("""{"id":"second","url":"https://git.example/second","addons":[]}"""))
+
+        assertEquals("Couldn't refresh First (connection refused).",
+            client.refreshNotice(listOf(first, second), "Checked every repository for updates."))
+        assertEquals("/api/repos/first/refresh", server.takeRequest().path)
+        assertEquals("/api/repos/second/refresh", server.takeRequest().path)
+    }
+
+    @Test fun installedAddonLooksUpCompatibilityInItsOwnRepository() {
+        server.enqueue(MockResponse().setBody("""
+            [{"id":"other","url":"https://git.example/other","addons":[
+                {"id":"films","version":"2.0","update_available":true,"compatible":true}]},
+             {"id":"original","url":"https://git.example/original","addons":[
+                {"id":"films","version":"2.0","update_available":true,"compatible":false},
+                {"id":"music","version":"2.0","update_available":true,"compatible":true},
+                {"id":"current","version":"1.0","update_available":false,"compatible":true}]}]
+        """.trimIndent()))
+        val repos = client.repos()
+        assertEquals(false, Addon("films", repo = "original", updateAvailable = true).repositoryUpdate(repos)?.compatible)
+        assertEquals(true, Addon("music", repo = "original", updateAvailable = true).repositoryUpdate(repos)?.compatible)
+        assertNull(Addon("current", repo = "original").repositoryUpdate(repos))
+        assertNull(Addon("films", repo = "missing").repositoryUpdate(repos))
     }
 
     @Test fun anInstalledAddonSaysWhereItCameFromAndWhetherItCanUpdate() {
@@ -198,11 +230,13 @@ class AddonsClientTest {
     }
 
     // The host clones the repository before it answers, which a slow device takes a while for.
-    @Test fun addingARepositoryWaitsLongerThanOtherCalls() {
+    @Test fun addingAndRefreshingARepositoryWaitLongerThanOtherCalls() {
         val quick = okhttp3.OkHttpClient.Builder().readTimeout(300, TimeUnit.MILLISECONDS).build()
         val client = AddonsClient(server.url("/").toString().removeSuffix("/"), quick)
         server.enqueue(MockResponse().setBody("""{"id":"r","url":"https://github.com/u/r"}""").setHeadersDelay(1, TimeUnit.SECONDS))
         assertEquals("r", client.addRepo("https://github.com/u/r").id)
+        server.enqueue(MockResponse().setBody("""{"id":"r","url":"https://github.com/u/r"}""").setHeadersDelay(1, TimeUnit.SECONDS))
+        assertEquals("r", client.refreshRepo("r").id)
         server.enqueue(MockResponse().setBody("[]").setHeadersDelay(1, TimeUnit.SECONDS))
         assertThrows(SocketTimeoutException::class.java) { client.repos() }
     }
