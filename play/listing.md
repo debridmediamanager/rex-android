@@ -45,6 +45,16 @@ What it plays comes from addons. rex comes with one: the Internet Archive's publ
 rex is not made by or affiliated with Plex, Inc. A free Plex account is enough.
 ```
 
+**Release notes for 0.3.3** (Play's "What's new", 500 max; the Amazon Appstore and GitHub release use the same text):
+
+```text
+• Refreshing addon repositories: an error is shown even when the site answers normally, and the other repositories keep refreshing.
+• An addon update is offered only when it works with this version of rex.
+• Newer addon host and server, for the current addons.
+• Video conversion works when the app is moved to adopted storage; if ffprobe can't start on a device, rex says so.
+• Logs hide more tokens before you send them.
+```
+
 **Release notes for 0.3.2** (Play's "What's new", 500 max; the Amazon Appstore and GitHub release use the same text):
 
 ```text
