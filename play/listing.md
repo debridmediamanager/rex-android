@@ -45,6 +45,13 @@ What it plays comes from addons. rex comes with one: the Internet Archive's publ
 rex is not made by or affiliated with Plex, Inc. A free Plex account is enough.
 ```
 
+**Release notes for 0.3.4** (Play's "What's new", 500 max; the Amazon Appstore and GitHub release use the same text):
+
+```text
+• From tester feedback: when none of an addon's titles can be opened, rex now says so on Status and Addons and points to the addon's log. Before, it only read "Ready".
+• Newer media server, which looks after saved play queues when the app is updated.
+```
+
 **Release notes for 0.3.3** (Play's "What's new", 500 max; the Amazon Appstore and GitHub release use the same text):
 
 ```text
