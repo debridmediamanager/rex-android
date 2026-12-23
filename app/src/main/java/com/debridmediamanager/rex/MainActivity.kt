@@ -156,9 +156,16 @@ class MainActivity : ComponentActivity() {
         Text(addonSummary(addon), color = MaterialTheme.colorScheme.onSurfaceVariant)
         val account = accountView(addon, epochNow())
         account.line?.let { Text(it, color = MaterialTheme.colorScheme.secondary) }
-        (unmetNeed(addon, installed) ?: account.error)?.let { Text(it, color = MaterialTheme.colorScheme.error) }
+        (unmetNeed(addon, installed) ?: account.error ?: nothingOpened(addon))?.let { Text(it, color = MaterialTheme.colorScheme.error) }
     }
 }
+
+/** What to say of an addon whose last sync worked but left every title held: rex shows none of
+ * them, and "Ready" alone reads as if all were well. */
+fun nothingOpened(addon: Addon): String? =
+    if (addon.enabled && addon.state == "idle" && addon.items == 0L && addon.held > 0 && addon.lastSync != null)
+        "None of its titles could be opened, so none are shown. Check its settings; its log says why."
+    else null
 
 fun addonSummary(addon: Addon): String = listOfNotNull(
     if (!addon.enabled) "Off" else when (addon.state) { "syncing" -> "Syncing"; "error" -> when (addon.errorKind) { "sign_in" -> "Sign in needed"; "update" -> "Needs an update"; else -> "Problem" }; else -> "Ready" },

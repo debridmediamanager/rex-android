@@ -170,7 +170,7 @@ private class PendingUpdate(val name: String, val warning: String, val update: (
                     val account = accountView(addon, now)
                     val need = unmetNeed(addon, host.addons)
                     account.line?.let { Text(it, color = MaterialTheme.colorScheme.secondary) }
-                    (need ?: account.error)?.let { Text(it, color = MaterialTheme.colorScheme.error) }
+                    (need ?: account.error ?: nothingOpened(addon))?.let { Text(it, color = MaterialTheme.colorScheme.error) }
                     if (offer?.compatible == false) {
                         Text("The update needs a newer version of this app.", color = MaterialTheme.colorScheme.onSurfaceVariant)
                     }

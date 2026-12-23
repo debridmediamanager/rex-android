@@ -128,4 +128,16 @@ class SignInTest {
         assertEquals("Needs the Youtube addon: install it and sign in.", unmetNeed(spotify.copy(requires = listOf(Requirement("youtube", false, "not installed"))), emptyList()))
         assertNull(unmetNeed(addon("signed-in"), host.addons))
     }
+
+    /** A tester's closed-test report: an addon whose titles all failed to open read "Ready". The
+     * counts are what the addon host 0.12.0 answered for that setup. */
+    @Test fun anAddonWithEveryTitleHeldSaysSo() {
+        val held = Addon(id = "home", state = "idle", items = 0, held = 610, lastSync = 1798046773)
+        assertTrue(nothingOpened(held)!!.startsWith("None of its titles could be opened"))
+        assertNull(nothingOpened(held.copy(items = 1)))
+        assertNull(nothingOpened(held.copy(held = 0)))
+        assertNull(nothingOpened(held.copy(state = "syncing")))
+        assertNull(nothingOpened(held.copy(enabled = false)))
+        assertNull(nothingOpened(held.copy(lastSync = null)))
+    }
 }
